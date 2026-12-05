@@ -53,8 +53,14 @@ def initialize_firebase():
     if os.getenv("FIRESTORE_EMULATOR_HOST"):
         logger.info("Using local Firebase emulator")
 
+        from google.auth.credentials import AnonymousCredentials
+
+        class EmulatorCredentials(credentials.Base):
+            def get_credential(self):
+                return AnonymousCredentials()
+
         return firebase_admin.initialize_app(
-            credentials.ApplicationDefault(),
+            EmulatorCredentials(),
             options={"projectId": projectId}
         )
 

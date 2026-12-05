@@ -15,7 +15,7 @@ jobs:
         with:
           node-version: 20
 
-      - run: npm ci
+      - run: yarn install --frozen-lockfile
       - run: npm run build
 
   backend:
@@ -25,7 +25,7 @@ jobs:
         working-directory: mlapi
 
     steps:
-      - uses: actions/checkout@v4f
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.10"

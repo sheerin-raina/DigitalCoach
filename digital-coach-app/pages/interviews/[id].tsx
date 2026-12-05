@@ -1,11 +1,11 @@
 import { useRouter } from "next/router";
 import { useState, useEffect } from "react";
 import styles from "@App/styles/interview/Results.module.scss";
+import { doc, onSnapshot } from "firebase/firestore";
+import { db } from "@App/lib/firebase/firebase.config";
+import { useAuth } from "@App/lib/auth/AuthContextProvider";
 import { IInterview } from "@App/lib/interview/models"
-import { Calendar, Clock, Star, BookOpenText, Crown, Heart, CirclePlus } from "lucide-react";
-
-const MAX_COMPETENCY_SCORE = 10;
-const PENDING_ANALYSIS_TEXT = "Your interview is still being analyzed. Check back shortly for this score.";
+import { Calendar, Clock, Star, BookOpenText, Crown, Heart } from "lucide-react";
 
 /**
  * Webpage for a specific interview. 
@@ -14,68 +14,37 @@ const PENDING_ANALYSIS_TEXT = "Your interview is still being analyzed. Check bac
 export default function InterviewResults() {
     const router = useRouter();
     const [interview, setInterview] = useState<IInterview>();
-    // THIS DATA IS TEMPORARY UNTIL WE IMPLEMENT THE FUNCTION TO READ THE INTERVIEWS FROM FIREBASE
-    const mockData = {
-        "id": "vsoSA7V72JFdBPMLJL29",
-        "date": "03/04/2024",
-        "timeStarted": "20:30",
-        "duration": "5m 30s",
-        "feedback": {
-            ai_feedback: "Your enthusiasm was evident, and you established a great rapport early on. You used the STAR method effectively for behavioral questions, but your technical answers were slightly vague. Next time, focus more on specific metrics to quantify your past achievements, and try to pause briefly before answering complex questions to gather your thoughts.",
-            overall_competency: {
-                clarity: {
-                    score: 8,
-                    summary: "Excellent pacing at 150 WPM; your delivery was very clear and easy to follow.",
-                },
-                confidence: {
-                    score: 10,
-                    summary: "You had approximately 10 filler words or hedge phrases per minute, but you projected strong confidence throughout your interview!",
-                },
-                engagement: {
-                    score: 9,
-                    summary: "Great job varying your tone with 98% of your responses being expressive! You used 10 high-value keywords effectively in your responses.",
-                },
-                star: {
-                    score: 88,
-                    summary: "To elevate your solid foundation, focus on quantifying your 'Result' with concrete metrics and explicitly highlighting your individual contributions rather than just the team's effort during the 'Action' phase."
-                }
-            }
-        },
-        "metrics": {
-            "filler_count": 2,
-            "overall_score": 99,
-            "wpm": 100,
+    const { user, loading: authLoading } = useAuth();
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
 
-        },
-        "transcript": [],
-        "url": "google.com",
-        sentiment: undefined,
-    }
-    
     useEffect(() => {
-        setInterview(mockData);
-        alert("We haven't implemented the logic needed to retrieve interview data from the backend. Thus, the data seen here is mock data and doesn't reflect the actual interview's data.")
-    }, []);
+        if (!router.isReady || authLoading) return;
+        setLoading(true);
+        setError("");
+        setInterview(undefined);
+        const id = router.query.id;
+        if (!user || typeof id !== "string") {
+            setError(user ? "Invalid interview ID." : "Please sign in to view your interview.");
+            setLoading(false);
+            return;
+        }
 
-    /**
-     * Gets the interview document using its id from the URL.
-     */
-    const getInterview = async () => {
+        return onSnapshot(doc(db, "users", user.uid, "interviews", id), (snapshot) => {
+            setInterview(snapshot.exists() ? { ...snapshot.data(), id: snapshot.id } as IInterview : undefined);
+            setError(snapshot.exists() ? "" : "Interview not found.");
+            setLoading(false);
+        }, (err) => {
+            setError(err.message);
+            setLoading(false);
+        });
+    }, [router.isReady, router.query.id, user, authLoading]);
 
-    }
+    if (loading) return <p role="status">Loading interview...</p>;
+    if (error) return <p role="alert">{error}</p>;
 
-    /**
-     * Converts an interview's duration HH:MM into HHh and MMm
-     * @param duration 
-     */
-    const formatDuration = (duration: string) => {
-
-    }
-
-    // Clarity and Engagement are scored out of 10 by the backend (see mlapi/tasks/helpers/competency_feedback.py).
-    // They may be missing while the interview is still being analyzed.
-    const clarity = interview?.feedback?.overall_competency?.clarity;
-    const engagement = interview?.feedback?.overall_competency?.engagement;
+    const { clarity, engagement } = interview?.feedback?.overall_competency ?? {};
+    const pendingAnalysis = "Analysis is pending or could not be completed.";
 
     return (
         <div className={styles.performanceResults}>
@@ -85,7 +54,7 @@ export default function InterviewResults() {
                     <h1>Interview Performance</h1>
                     <div className={styles.scoreDisplay}>
                         <div className={styles.scoreValue}>
-                            {interview?.metrics?.overall_score}
+                            {interview?.metrics?.overall_score ?? "Not available"}
                         </div>
                         <p className={styles.scoreLabel}>Overall Score</p>
                     </div>
@@ -117,13 +86,13 @@ export default function InterviewResults() {
 
                         <div className={styles.scoreBadge}>
                             <span className={styles.scoreText}>
-                                {interview?.feedback?.overall_competency.star.score}
+                                {interview?.feedback?.overall_competency?.star?.score ?? "Not available"}
                             </span>
                         </div>
-                        <p className={styles.feedbackText}>{interview?.feedback?.overall_competency.star.summary}</p>
+                        <p className={styles.feedbackText}>{interview?.feedback?.overall_competency?.star?.summary ?? "Feedback has not been generated."}</p>
                     </div>
 
-                    {/* Clarity (pacing / speech rate) */}
+                    {/* Pacing Score */}
                     <div className={styles.metricCard}>
                         <div className={styles.metricHeader}>
                             <div className={styles.metricIcon}>
@@ -139,10 +108,10 @@ export default function InterviewResults() {
                             <span className={styles.scoreText}>
                                 {clarity?.score ?? "—"}
                             </span>
-                            {clarity && <span className={styles.scoreMax}>/ {MAX_COMPETENCY_SCORE}</span>}
+                            {clarity?.score != null && <span className={styles.scoreMax}>/ 10</span>}
                         </div>
                         <p className={styles.feedbackText}>
-                            {clarity?.summary ?? PENDING_ANALYSIS_TEXT}
+                            {clarity?.summary ?? pendingAnalysis}
                         </p>
                     </div>
 
@@ -158,15 +127,15 @@ export default function InterviewResults() {
                             </div>
                         </div>
                         <div className={styles.scoreBadge}>
-                            <div className={styles.scoreText}>{interview?.feedback?.overall_competency.confidence.score}    
+                            <div className={styles.scoreText}>{interview?.feedback?.overall_competency?.confidence?.score ?? "Not available"}
                             </div>
                         </div>
                         <p className={styles.feedbackText}>
-                            {interview?.feedback?.overall_competency.confidence.summary}
+                            {interview?.feedback?.overall_competency?.confidence?.summary ?? "Feedback has not been generated."}
                         </p>
                     </div>
 
-                    {/* Engagement (tone variety + vocabulary) */}
+                    {/* Sentiment/Engagement */}
                     <div className={styles.metricCard}>
                         <div className={styles.metricHeader}>
                             <div className={styles.metricIcon}>
@@ -174,22 +143,28 @@ export default function InterviewResults() {
                             </div>
                             <div className={styles.metricInfo}>
                                 <h3>Engagement</h3>
-                                <p>Tone &amp; Vocabulary</p>
+                                <p>Sentiment and Vocabulary</p>
                             </div>
                         </div>
                         <div className={styles.scoreBadge}>
                             <span className={styles.scoreText}>
                                 {engagement?.score ?? "—"}
                             </span>
-                            {engagement && <span className={styles.scoreMax}>/ {MAX_COMPETENCY_SCORE}</span>}
+                            {engagement?.score != null && <span className={styles.scoreMax}>/ 10</span>}
                         </div>
                         <p className={styles.feedbackText}>
-                            {engagement?.summary ?? PENDING_ANALYSIS_TEXT}
+                            {engagement?.summary ?? pendingAnalysis}
                         </p>
                     </div>
                 </div>
 
-                {/* Transcript */}
+                <section>
+                    <h2>Transcript</h2>
+                    <p style={{ whiteSpace: "pre-wrap" }}>{Array.isArray(interview?.transcript) ? interview.transcript.join("\n") : interview?.transcript || "No transcript was recorded."}</p>
+                    <h2>Sentiment analysis</h2>
+                    <p>{interview?.sentiment ? "Analysis saved." : "Analysis is pending or could not be completed."}</p>
+                    {interview?.sentiment && <pre style={{ whiteSpace: "pre-wrap" }}>{typeof interview.sentiment === "string" ? interview.sentiment : JSON.stringify(interview.sentiment, null, 2)}</pre>}
+                </section>
 
                 {/* Action Buttons */}
                 <div className={styles.actionButtons}>

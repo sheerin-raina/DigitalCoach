@@ -6,7 +6,7 @@ from utils.logger_config import get_logger
 
 logger = get_logger(__name__) 
 
-def get_job_status(job_id: str, redis_conn: Redis) -> JobResponse:
+def get_job_status(job_id: str, redis_conn: Redis, *, uid: str | None = None) -> JobResponse:
     """
     Get the status of a job with the given job ID in the format of the JobResponse schema.
     
@@ -23,6 +23,10 @@ def get_job_status(job_id: str, redis_conn: Redis) -> JobResponse:
     except NoSuchJobError:
         return None
     
+    owner_uid = job.meta.get("owner_uid")
+    if owner_uid is not None and owner_uid != uid:
+        return None
+
     # Initialize job status response based on JobResponse schema
     response = JobResponse(
         job_id = job_id,
@@ -35,7 +39,7 @@ def get_job_status(job_id: str, redis_conn: Redis) -> JobResponse:
     if job.is_failed:
         logger.error(f"Job {job_id} failed with error: {str(job.exc_info)}")
         response.status = JobStatus.FAILED
-        response.error = str(job.exc_info)
+        response.error = "Interview analysis failed." if owner_uid else str(job.exc_info)
         return response
     # job finished, return complete status and result
     elif job.is_finished:
@@ -48,7 +52,7 @@ def get_job_status(job_id: str, redis_conn: Redis) -> JobResponse:
 
         logger.info(f"Job {job_id} completed successfully.")
         response.status = JobStatus.COMPLETED
-        response.result = job.result
+        response.result = job.result.model_dump(mode="json") if hasattr(job.result, "model_dump") else job.result
         return response
         
     # job still processing, return processing status

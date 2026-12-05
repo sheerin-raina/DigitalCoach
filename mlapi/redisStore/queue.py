@@ -20,7 +20,7 @@ def get_queue(priority="default") -> Queue:
     return Queue(name=priority, connection=conn)
 
 
-def add_task_to_queue(priority, task, *args, depends_on=None) -> Job:
+def add_task_to_queue(priority, task, *args, depends_on=None, meta=None) -> Job:
     """
     Add a task to the Redis queue with proper error handling and logging.
 
@@ -44,6 +44,7 @@ def add_task_to_queue(priority, task, *args, depends_on=None) -> Job:
             task,
             *args,
             depends_on=depends_on,
+            meta=meta,
         )
         logger.info(f"Task {task.__name__} enqueued with job ID: {job.get_id()}")
         return job

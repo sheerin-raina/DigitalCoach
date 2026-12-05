@@ -125,12 +125,12 @@ export default function ProgressPage() {
         }
 
         const firstScore =
-            completed[0].metrics!.overall_score;
+            completed[0].metrics?.overall_score;
 
         const latestScore =
-            completed[completed.length - 1].metrics!.overall_score;
+            completed[completed.length - 1].metrics?.overall_score;
 
-        if (firstScore === 0) {
+        if (firstScore == null || latestScore == null || firstScore === 0) {
             setImprovement(0);
             return;
         }

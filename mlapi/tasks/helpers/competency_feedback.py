@@ -9,6 +9,7 @@ from schemas import (
 from schemas.audio import SentimentAnalysisResult, SentimentResult
 from utils.logger_config import get_logger
 from typing import List
+import math
 import re
 from .constants import (
     FILLER_WORDS,
@@ -60,9 +61,7 @@ def _count_confidence_markers(transcript: str) -> dict :
     
     # Construct regex patterns based on predefined sets of filler words and hedge phrases
     filler_pattern = r"\b({})\b".format("|".join(re.escape(word) for word in FILLER_WORDS))
-    print(filler_pattern)
     hedge_pattern = r"\b({})\b".format("|".join(re.escape(word) for word in HEDGE_PHRASES))
-    print(hedge_pattern)
 
     # Compute filler words and hedge phrases frequencies
     counts["filler_words"] = len(re.findall(filler_pattern, transcript_lower))
@@ -70,65 +69,18 @@ def _count_confidence_markers(transcript: str) -> dict :
 
     return counts
 
-def _analyze_confidence(
-    audio_analysis: SentimentAnalysisResult
-) -> CompetencyFeedback:
-    """
-    Analyzes confidence level based on filler words and hedging phrases.
-
-    Args:
-        audio_analysis (SentimentAnalysisResult): Results from audio sentiment analysis based on SentimentAnalysisResult schema.
-
-    Returns:
-        CompetencyFeedback: Score and evaluation on perceived confidence
-
-    Raises:
-        ValueError: If the transcript is empty or contains only whitespace.
-    """
-
-    logger.info("Analyzing confidence from interview transcript.")
-    # Reconstruct entire transcript text
-    try:
-        transcript = audio_analysis.transcript.lower()
-    
-        # Check if transcript is empty or whitespace
-        if not transcript or transcript.strip() == "":
-            logger.warning("Transcript is empty or contains only whitespace.")
-            raise ValueError("Transcript is empty or contains only whitespace.")
-    
-    except Exception as e:
-        logger.error(f"Error with confidence analysis: {str(e)}")
-        raise e
-    
-    # Count filler words and hedge phrases
+def _analyze_confidence(transcript: str, speaking_minutes: float | None) -> CompetencyFeedback:
     counts = _count_confidence_markers(transcript)
-    
-    # Get duration of interview in minutes
-    duration_mins = max(audio_analysis.duration / 60.0, 0.5) # Avoid division by zero
+    description = f"Detected {counts['filler_words']} filler words/phrases and {counts['hedge_phrases']} hedge phrases."
+    if speaking_minutes is None:
+        return CompetencyFeedback(score=None, evaluation=description + " A rate-based score requires candidate speaking time.")
+    weighted_rate = (counts["filler_words"] * FILLER_WEIGHT + counts["hedge_phrases"] * HEDGE_WEIGHT) / speaking_minutes
+    deduction = max(0, weighted_rate - FILLER_HEDGE_BUFF) * FILLER_HEDGE_SENS
+    return CompetencyFeedback(
+        score=round(max(0, MAX_CONFIDENCE_SCORE - deduction), 2),
+        evaluation=description + f" Weighted marker rate: {weighted_rate:.1f} per minute. This is a transcript-based indicator, not a direct measure of confidence.",
+    )
 
-    # Compute the density of filler words and hedge phrases, i.e. filler/hedge words per minute 
-    # We weigh filler words heavier than hedge phrases
-    total_fillers_hedge = (counts["filler_words"] * FILLER_WEIGHT) + (counts["hedge_phrases"] * HEDGE_WEIGHT) 
-    penalty_score = total_fillers_hedge / duration_mins # penalty score based on fillers and hedge words used per minute
-
-    score = MAX_CONFIDENCE_SCORE # initialize confidence score
-    # deduct points based on how many filler/hedge words are used per minute
-    deduction = max(0, penalty_score - FILLER_HEDGE_BUFF) * FILLER_HEDGE_SENS
-    score = round(max(0, score - deduction), 2) # compute final confidence score
-
-    # Generate feedback for confidence
-    result = CompetencyFeedback(score=score)
-
-    # Provide feedback if the user's filler/hedge words per minute is +2 more than the FILLER_HEDGE_BUFFER
-    if penalty_score > FILLER_HEDGE_BUFF + 2:
-        result.evaluation = f"You had approximately {int(penalty_score)} filler words or hedge phrases per minute."
-    # User had strong confidence
-    else:
-        result.evaluation = f"You had approximately {int(penalty_score)} filler words or hedge phrases per minute, but you projected strong confidence throughout your interview!"
-
-    logger.info(f"Confidence analysis complete with score: {score}.")
-
-    return result
 
 # Common words that carry little meaning; excluded when measuring substantive vocabulary for engagement.
 _STOPWORDS = {
@@ -156,7 +108,8 @@ def split_transcript(transcript: str | List[str] | None) -> tuple[str, str]:
     if not transcript:
         return "", ""
 
-    lines = transcript if isinstance(transcript, list) else transcript.splitlines()
+    text = "\n".join(transcript) if isinstance(transcript, list) else transcript
+    lines = text.replace("\\n", "\n").splitlines()
 
     candidate_lines, interviewer_lines = [], []
     for line in lines:
@@ -219,7 +172,7 @@ def estimate_candidate_speaking_minutes(duration_seconds: float, interviewer_tex
 
 def _analyze_communication_clarity(
     candidate_text: str,
-    speaking_minutes: float,
+    speaking_minutes: float | None,
 ) -> CompetencyFeedback:
     """
     Analyzes communication clarity based on the candidate's pacing (words per minute).
@@ -241,6 +194,9 @@ def _analyze_communication_clarity(
             score=0,
             evaluation="We couldn't detect any spoken answers, so clarity couldn't be measured. Make sure your microphone is picking you up.",
         )
+
+    if speaking_minutes is None:
+        return CompetencyFeedback(score=None, evaluation="Speech-rate scoring requires candidate speaking time.")
 
     speech_rate = word_count / max(speaking_minutes, MIN_SPEAKING_MINUTES)  # words per minute (WPM)
 
@@ -305,16 +261,16 @@ def _analyze_engagement(
         if emotion_variety < MIN_SENTIMENT_VARIETY_RATIO:
             score -= MONOTONE_PENALTY
             evaluations.append(
-                f"Your tone was fairly flat, with {round(neutral_ratio * 100)}% of your responses sounding neutral. Show more enthusiasm about your experiences to keep the interviewer engaged."
+                f"The sentiment distribution was fairly flat, with {round(neutral_ratio * 100)}% of candidate text segments classified as neutral."
             )
         else:
             # full bonus once SENTIMENT_VARIETY_BONUS_RATIO of responses are expressive
             score += min(emotion_variety / SENTIMENT_VARIETY_BONUS_RATIO, 1) * SENTIMENT_BONUS_LIMIT
             evaluations.append(
-                f"Great job varying your tone, with {round(emotion_variety * 100)}% of your responses being expressive!"
+                f"{round(emotion_variety * 100)}% of candidate text segments were classified as non-neutral."
             )
     else:
-        evaluations.append("Tone analysis wasn't available for this interview.")
+        evaluations.append("Text sentiment analysis wasn't available for this interview.")
 
     # Vocabulary: reward varied, substantive word choice (replaces AssemblyAI keyword highlights, which are no longer collected).
     vocabulary = _count_substantive_vocabulary(candidate_text)
@@ -365,52 +321,38 @@ def generate_clarity_and_engagement(
 
 def generate_competency_feedback(
     audio_analysis: SentimentAnalysisResult,
+    *,
+    candidate_transcript: str,
+    candidate_speaking_seconds: float | None = None,
+    speaking_time_estimated: bool = False,
 ) -> OverallCompetencyFeedback:
-    """
-    Generates comprehensive competency-based feedback from all analysis components, i.e. confidence, clarity, and engagement.
+    """Score candidate speech and leave timing-dependent metrics empty without timing."""
+    if not candidate_transcript.strip():
+        raise ValueError("Candidate transcript must not be empty.")
 
-    Args:
-        audio_analysis (SentimentAnalysisResult): Audio sentiment analysis
+    speaking_minutes = None
+    if candidate_speaking_seconds is not None and math.isfinite(candidate_speaking_seconds) and candidate_speaking_seconds > 0:
+        speaking_minutes = candidate_speaking_seconds / 60
 
-    Returns:
-        OverallCompetencyFeedback: Structured feedback on key interview competencies
-    """
+    clarity = _analyze_communication_clarity(candidate_transcript, speaking_minutes)
+    confidence = _analyze_confidence(candidate_transcript, speaking_minutes)
+    engagement = _analyze_engagement(audio_analysis.sentiment_analysis, candidate_transcript)
+    if speaking_minutes is not None and speaking_time_estimated:
+        timing_note = " Candidate speaking time is estimated from session duration and interviewer text."
+        clarity.evaluation += timing_note
+        confidence.evaluation += timing_note
 
-    logger.info("Generating overall competency feedback.")
-
-    # Generate individual competency feedback
-    candidate_text, interviewer_text = split_transcript(getattr(audio_analysis, "transcript", ""))
-    speaking_minutes = estimate_candidate_speaking_minutes(getattr(audio_analysis, "duration", 0.0), interviewer_text)
-    communication_clarity = _analyze_communication_clarity(candidate_text, speaking_minutes)
-    confidence = _analyze_confidence(audio_analysis)
-    engagement = _analyze_engagement(audio_analysis.sentiment_analysis, candidate_text)
-
-    # Calculate overall competency score
-    overall_score = communication_clarity.score + confidence.score + engagement.score
-
-    # Collect all evaluations
-    evaluations = ""
-    for eval in [communication_clarity, confidence, engagement]:
-        evaluations += eval.evaluation + "\n"
-
-    MAX_SCORE = MAX_CONFIDENCE_SCORE + MAX_CLARITY_SCORE + MAX_ENGAGEMENT_SCORE
-    # Generate summary based on overall score
-    if overall_score >= MAX_SCORE * 0.8:
-        summary = "Excellent performance! You demonstrated strong competencies across all areas."
-    elif MAX_SCORE * 0.5 < overall_score < MAX_SCORE * 0.8:
-        summary = "Good job! There are some areas for improvement to enhance your interview effectiveness."
-    else: # overall_score < MAX_SCORE * 0.5 
-        summary = "Needs improvement. Focus on developing your competencies to perform better in interviews."
-
-    # Create the overall feedback
-    feedback = OverallCompetencyFeedback(
-        communication_clarity=communication_clarity,
+    components = (clarity, confidence, engagement)
+    scores = [item.score for item in components if item.score is not None]
+    overall = round(sum(scores), 2) if len(scores) == len(components) else None
+    summary = (
+        "Legacy competency indicators (sum out of 30)."
+        if overall is not None else "Overall scoring is unavailable because one or more inputs are missing."
+    )
+    return OverallCompetencyFeedback(
+        communication_clarity=clarity,
         confidence=confidence,
         engagement=engagement,
-        overall_score=round(overall_score, 2),
-        summary=summary + "\n\nEvaluations:\n" + evaluations.strip()
+        overall_score=overall,
+        summary=summary + "\n" + "\n".join(item.evaluation for item in components),
     )
-
-    logger.info("Overall competency feedback generation complete.")
-
-    return feedback

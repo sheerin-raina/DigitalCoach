@@ -75,6 +75,7 @@ const Home: NextPage = () => {
   }, []);
 
   useEffect(() => {
+  if (!user) return;
   async function preloadHeyGen() {
     try {
       setIsCreatingSession(true);
@@ -98,7 +99,7 @@ const response = await apiFetch(`${host}/api/heygen/session_token`);
   }
 
   preloadHeyGen();
-}, []);
+}, [user]);
   // if (isLoading || isFetching) return <div>Loading...</div>;
 
   const mockIssuesData = [

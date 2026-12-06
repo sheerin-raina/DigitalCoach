@@ -106,6 +106,21 @@ $gradient-card: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
   margin: 0;
 }
 
+.scoreInsight {
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+
+  p {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.6;
+    color: #e2e8f0;
+  }
+}
+
 .metadata {
   display: flex;
   justify-content: center;
@@ -236,6 +251,86 @@ $gradient-card: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
   line-height: 1.6;
   color: $text-dark;
   flex-grow: 1; // Pushes content down evenly if text lengths vary
+}
+
+// ==========================================
+// Sentiment Analysis
+// ==========================================
+.sentimentSection {
+  background: $gradient-card;
+  border-radius: 16px;
+  padding: 1.75rem;
+  margin-top: 1.5rem;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+
+  h2 {
+    margin: 0 0 1rem;
+    color: $navy-blue;
+  }
+
+  .positive { background: #15803D; }
+  .neutral { background: #6B7280; }
+  .negative { background: #B91C1C; }
+}
+
+.sentimentBar {
+  display: flex;
+  height: 14px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: $border-color;
+}
+
+.sentimentLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0 1.25rem;
+  color: $text-dark;
+  font-weight: 600;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+}
+
+.toneDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.sentimentList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+
+  li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    line-height: 1.5;
+    color: $text-dark;
+  }
+}
+
+.toneTag {
+  flex-shrink: 0;
+  min-width: 5.5rem;
+  text-align: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  color: $white;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
 }
 
 // ==========================================

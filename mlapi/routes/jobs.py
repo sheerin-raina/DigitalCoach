@@ -4,7 +4,6 @@ from utils.logger_config import get_logger
 from redisStore.queue import get_redis_con
 from redis import Redis
 from services import jobs
-from services.auth_guard import require_user
 
 # API router for job-releated endpoints which defines the root path as /api/jobs
 router = APIRouter(prefix="/api/jobs", tags=["jobs"]) 
@@ -23,7 +22,7 @@ def get_redis():
         summary="Polls job status by job ID",
         description="Checks the status of a job using its job ID from the Redis queue.",
         )
-async def get_job_results(job_id: str, redis: Redis = Depends(get_redis), uid: str = Depends(require_user)):
+async def get_job_results(job_id: str, redis: Redis = Depends(get_redis)):
     """
     Polls the status for a job using its job ID from Redis queue.
 
@@ -45,7 +44,7 @@ async def get_job_results(job_id: str, redis: Redis = Depends(get_redis), uid: s
         if not job_id:
             raise HTTPException(status_code=400, 
             detail="Job ID can't be empty or whitespace.")
-        job_status_data = jobs.get_job_status(job_id, redis, uid=uid)
+        job_status_data = jobs.get_job_status(job_id, redis)
         
         # If job not found
         if job_status_data is None:

@@ -8,8 +8,8 @@ from pydantic import ValidationError
 from dotenv import load_dotenv
 from data.interviews import getTranscriptById
 from services.firebase_setup import get_firestore_client
-from tasks.helpers.competency_feedback import generate_clarity_and_engagement
 from tasks.prompts import SENTIMENT_ANALYSIS_PROMPT
+import json
 import re
 logger = get_logger(__name__)
 
@@ -22,7 +22,7 @@ def parse_sentiment_response(content: str) -> SentimentAnalysisResult:
     return SentimentAnalysisResult.model_validate_json(content)
 
 load_dotenv() # load environment variables
-async def detect_audio_sentiment(user_id: str, interview_id: str, *, save_review_scores: bool = True) -> SentimentAnalysisResult:
+async def detect_audio_sentiment(user_id: str, interview_id: str) -> SentimentAnalysisResult:
     """
     Generate audio sentiment analysis using local LLM. This should be a job performed by a Redis RQ Worker.
 
@@ -93,36 +93,8 @@ async def detect_audio_sentiment(user_id: str, interview_id: str, *, save_review
         interviewRef = db.collection("users").document(user_id).collection("interviews").document(interview_id)
         await interviewRef.update({"sentiment": validated_data.model_dump_json()})
 
-        if save_review_scores:
-            await save_clarity_and_engagement(interviewRef, transcript, validated_data)
-
         return validated_data
     except ValidationError as e:
         logger.error(f"LLM sentiment analysis on interview={interview_id} is in invalid shape. Reason: {e}")
         # return SentimentAnalysisResult(error=f"LLM sentiment analysis on interview={interview_id} is in invalid shape. Reason: {e}")
         raise
-
-
-async def save_clarity_and_engagement(interviewRef, transcript, sentiment_result: SentimentAnalysisResult) -> None:
-    """
-    Computes the Clarity and Engagement metrics for an interview and stores them under
-    feedback.overall_competency on the interview document (shown on the interview results page).
-
-    Failures are logged rather than raised so they don't fail the sentiment analysis job.
-
-    Args:
-        interviewRef: Firestore document reference of the interview.
-        transcript: The interview's transcript.
-        sentiment_result (SentimentAnalysisResult): Validated sentiment analysis for the interview.
-    """
-    try:
-        interviewDoc = await interviewRef.get()
-        duration = (interviewDoc.to_dict() or {}).get("duration") if interviewDoc.exists else None
-
-        scores = generate_clarity_and_engagement(transcript, duration, sentiment_result)
-
-        # merge=True deep-merges maps, so other competencies (confidence, STAR) written elsewhere are preserved
-        await interviewRef.set({"feedback": {"overall_competency": scores}}, merge=True)
-        logger.info(f"Saved clarity/engagement for interview={interviewRef.id}: {scores}")
-    except Exception as e:
-        logger.error(f"Failed to compute/save clarity and engagement for interview={interviewRef.id}: {e}")

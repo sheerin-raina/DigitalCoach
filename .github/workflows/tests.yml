@@ -8,15 +8,26 @@ jobs:
     defaults:
       run:
         working-directory: digital-coach-app
+    # Firebase initializes during `next build` and fails with auth/invalid-api-key on empty config.
+    # This job only checks the app builds (nothing is deployed), so placeholders are used when the secrets aren't set.
+    env:
+      NEXT_PUBLIC_FIREBASE_API_KEY: ${{ secrets.NEXT_PUBLIC_FIREBASE_API_KEY || 'ci-placeholder' }}
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ secrets.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || 'ci-placeholder.firebaseapp.com' }}
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'ci-placeholder' }}
+      NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${{ secrets.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || 'ci-placeholder.appspot.com' }}
+      NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '0' }}
+      NEXT_PUBLIC_FIREBASE_APP_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_APP_ID || 'ci-placeholder' }}
+      NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID }}
 
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22 # @google-cloud/cloud-sql-connector requires >=22, eslint requires >=22.13
 
+      # the app uses yarn (yarn.lock); there is no package-lock.json for npm ci
       - run: yarn install --frozen-lockfile
-      - run: npm run build
+      - run: yarn build
 
   backend:
     runs-on: ubuntu-latest
@@ -32,7 +43,6 @@ jobs:
 
       - run: pip install pipenv
       - run: pipenv install --dev
-      - name: Run backend tests
-        env:
-          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/mlapi
-        run: pipenv run python -m pytest
+      # tests_old/ imports removed classes and needs a live Redis; routes/test_firebase.py is a route, not a test
+      # python -m puts mlapi/ on sys.path; plain pytest adds its parent (mlapi has __init__.py), breaking `import schemas`
+      - run: pipenv run python -m pytest tests test_sentiment_response.py

@@ -39,11 +39,10 @@ export interface IInterview {
   date: string; // MM/DD/YYYY
   timeStarted: string;
   duration: string; // e.g. 10m 43s; total interview time, not candidate speaking time
-  feedback?: (Omit<Partial<IFeedback>, "overall_competency"> & {
-    overall_competency?: Partial<Record<keyof IFeedback["overall_competency"], ICompetencyMetric | null>> | null;
-  }) | null;
-  metrics?: Partial<IMetrics> | null;
+  feedback?: IFeedback | null;
+  metrics?: IMetrics | null;
   transcript?: string[] | string | null;
+  candidate_speaking_seconds?: number | null; // time the user actually spoke (AssemblyAI word timestamps); used for clarity pacing
   sentiment?: string | ISentiments | null;
   url?: string | null;
 }

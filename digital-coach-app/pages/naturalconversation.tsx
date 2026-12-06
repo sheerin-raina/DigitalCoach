@@ -1,5 +1,4 @@
-import { useRef, useState } from "react";
-import { apiFetch } from "@App/lib/auth/apiFetch";
+import { useState, useEffect } from "react";
 import AuthGuard from "@App/lib/auth/AuthGuard";
 import { v4 as uuidv4 } from "uuid";
 import styles from "@App/styles/interview/NaturalConversationPage.module.scss";
@@ -10,6 +9,7 @@ import { useAuth } from "@App/lib/auth/AuthContextProvider";
 import Spinner from "@App/components/atoms/Spinner";
 import { IInterview } from "@App/lib/interview/models";
 import toast from "react-hot-toast";
+import { apiFetch } from "@App/lib/auth/apiFetch";
 import { MAX_SESSION_TIME } from "@App/components/constants";
 
 type Role = "user" | "interviewer";
@@ -53,14 +53,12 @@ export default function NaturalConversationPage() {
   const { user } = useAuth();
   const router = useRouter();
 
-  const transcriptRef = useRef("");
   const [fullTranscript, setFullTranscript] = useState(""); // transcript of the entire interview
+  const [candidateSpeakingSeconds, setCandidateSpeakingSeconds] = useState(0); // total time the user spoke, measured from AssemblyAI word timestamps
   const [isLoading, setIsLoading] = useState(false);
   const [loadingMessage, setLoadingMessage] = useState("");
 
   const handleStartInterview = async () => {
-    transcriptRef.current = "";
-    setFullTranscript("");
     if (heygenToken?.length > 0) {
       console.log("Using existing HeyGen token");
       setShouldStartAvatar(true);
@@ -141,7 +139,6 @@ export default function NaturalConversationPage() {
 
       if (result.status === "completed") {
         toast.success("Your interview analysis is complete!");
-
         await router.push(`/interviews/${interviewId}`);
         return;
       }
@@ -170,8 +167,6 @@ export default function NaturalConversationPage() {
     duration: string,
     timeStarted: string
   ) => {
-    setShouldStartAvatar(false);
-    setHeyGenToken("");
     if (!user) {
       toast.error("You must be logged in.");
       return;
@@ -188,7 +183,8 @@ export default function NaturalConversationPage() {
       duration,
       feedback: undefined,
       metrics: undefined,
-      transcript: transcriptRef.current,
+      transcript: fullTranscript,
+      candidate_speaking_seconds: candidateSpeakingSeconds > 0 ? candidateSpeakingSeconds : null,
       sentiment: undefined,
       url: undefined,
     };
@@ -212,7 +208,7 @@ export default function NaturalConversationPage() {
       console.log("Submitting Interview Session...");
 
       const response = await apiFetch(
-        `${host}/api/interview/`,
+        `${host}/api/interview`,
         {
           method: "POST",
           headers: {
@@ -249,13 +245,10 @@ export default function NaturalConversationPage() {
 
       setLoadingMessage("Analyzing your interview...");
 
-      try {
-        await waitForAnalysis(data.job_id, newInterview.id);
-      } catch (error) {
-        console.error("Unable to check analysis status:", error);
-        toast.error("Your interview was saved. Analysis status is temporarily unavailable.");
-        await router.push(`/interviews/${newInterview.id}`);
-      }
+      await waitForAnalysis(
+        data.job_id,
+        newInterview.id
+      );
     } catch (error) {
       console.error(
         "Interview submission/analysis error:",
@@ -287,11 +280,14 @@ export default function NaturalConversationPage() {
    * @param transcript New transcript segment, this will include the speaker (e.g. "Interviewer": "Hey Adora!")
    * @param isFinal Boolean indicating whether this segment is the final transcript for the current turn.
    */
-  const updateTranscript = (transcript: string, isFinal: boolean) => {
+  const updateTranscript = (transcript: string, isFinal: boolean, speakingSeconds?: number) => {
     // only add the final transcript for this turn to the overall transcript
     if (isFinal) {
-      transcriptRef.current += `${transcript}\n`;
-      setFullTranscript(transcriptRef.current);
+      setFullTranscript((prevTranscript) => `${prevTranscript}\n${transcript}\n`);
+      // only the user's turns report speaking time; the interviewer's don't
+      if (speakingSeconds && speakingSeconds > 0) {
+        setCandidateSpeakingSeconds((prev) => prev + speakingSeconds);
+      }
     }
   }
 

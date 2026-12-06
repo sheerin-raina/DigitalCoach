@@ -59,25 +59,6 @@ class InterviewReport(BaseModel):
     metrics: Metrics
 
 
-class SavedCompetencies(BaseModel):
-    clarity: CompetencyMetric | None = None
-    confidence: CompetencyMetric | None = None
-    engagement: CompetencyMetric | None = None
-    star: CompetencyMetric | None = None
-
-
-class SavedFeedback(BaseModel):
-    ai_feedback: str | None = None
-    overall_competency: SavedCompetencies | None = None
-    sentiment: str | None = None
-
-
-class SavedMetrics(Metrics):
-    filler_count: int | None = Field(None, ge=0)
-    overall_score: float | None = Field(None, ge=0, le=100, allow_inf_nan=False)
-    wpm: float | None = Field(None, ge=0, allow_inf_nan=False)
-
-
 class Interview(BaseModel): 
     """
     Model representing an interview 
@@ -88,9 +69,10 @@ class Interview(BaseModel):
     date: str # MM/DD/YYYY
     timeStarted: str # HH:MM 12-hour
     duration: str # MMm SSs, e.g. 10m 43s not 0-padded
-    feedback: SavedFeedback | None = None
-    metrics: SavedMetrics | None = None
+    feedback: Feedback | None = None
+    metrics: Metrics | None = None
     transcript: list[str] | str | None = None # transcript may either be an array of dialogues from avatar and user or a single long string
+    candidate_speaking_seconds: float | None = Field(None, gt=0, allow_inf_nan=False) # time the candidate actually spoke, from AssemblyAI word timestamps
     sentiment: str | SentimentPercents | None = None
     url: str | None = None # download for user's side of the interview
 

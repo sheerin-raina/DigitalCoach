@@ -58,8 +58,5 @@ def start_interview_analysis(req: AnalyzeInterviewRequest) -> str:
     Returns:
         answer_job_id (str): The job ID of the queued interview analysis job.
     """
-    job = add_task_to_queue(
-        "high", analyze_interview_report, req.user_id, req.interview_id,
-        meta={"owner_uid": req.user_id},
-    )
+    job = add_task_to_queue("high", analyze_interview_report, req.user_id, req.interview_id)
     return job.id

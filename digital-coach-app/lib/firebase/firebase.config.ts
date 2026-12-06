@@ -29,14 +29,16 @@ const auth = getAuth(app) // Firebase Authentication
 const db = getFirestore(app); // Firebase Firestore
 const storage = getStorage(app); // Firebase Storage
 
-// Analytics (client-side only)
-if (typeof window !== "undefined" && "measurementId" in firebaseConfig) {
-  getAnalytics(app);
-}
-// Connect emulators for development only. NODE_ENV will be 'development' automatically due to docker-compose.yml setting 
-// Check emulator flag set by next.config.js which is based on NODE_ENV 
+// Connect emulators for development only. NODE_ENV will be 'development' automatically due to docker-compose.yml setting
+// Check emulator flag set by next.config.js which is based on NODE_ENV
 const useEmulator =
   process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === "true";
+
+// Analytics (client-side only). Needs a real measurement ID and has no emulator; otherwise it calls Google with
+// the configured API key, gets rejected, and the unhandled error shows Next.js's dev overlay over the page.
+if (typeof window !== "undefined" && firebaseConfig.measurementId && !useEmulator) {
+  getAnalytics(app);
+}
 
 if (useEmulator) {
   const emulatorHost =

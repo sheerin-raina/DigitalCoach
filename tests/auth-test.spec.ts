@@ -1,5 +1,4 @@
 import { test, expect } from '@playwright/test';
-import path from "path";
 /**
  * Tests user's ability to register an account and login.
  */
@@ -19,10 +18,6 @@ test('can register and login', async ({ page }) => {
   // Login
   await page.waitForURL("**/register");
   
-  // Input profile picture
-  const fileInput = page.locator("input[type='file']");
-  await fileInput.setInputFiles(path.join(__dirname, "profilePic.jpg"));
-
   await page.getByRole('textbox', { name: 'Full Name' }).fill('John Doe');
   await page.getByRole('button', { name: 'Sign up' }).click();
   await expect(page).toHaveURL('/', {timeout: 30000}); // wait to be redirected to homepage

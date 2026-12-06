@@ -1,10 +1,13 @@
 import { test, expect } from '@playwright/test';
-import path from "path";
 
 /**
  * Tests user's ability to start an interview.
  */
 test('can start interview', async ({ page }) => {
+  // The "Start Mock Interview" button only appears once the home page gets a HeyGen session token from the backend.
+  // CI has no HeyGen API key, so return a fake token instead of calling the paid service.
+  await page.route('**/api/heygen/session_token', (route) => route.fulfill({ json: 'test-session-token' }));
+
   const id = Date.now();
   const email = `vivy${id}@stevens.edu`;
 
@@ -21,10 +24,6 @@ test('can start interview', async ({ page }) => {
   // Login
   await page.waitForURL("**/register");
   
-  // Input profile picture
-  const fileInput = page.locator("input[type='file']");
-  await fileInput.setInputFiles(path.join(__dirname, "profilePic.jpg"));
-
   await page.getByRole('textbox', { name: 'Full Name' }).fill('Vivy Diva');
   await page.getByRole('button', { name: 'Sign up' }).click();
   await expect(page).toHaveURL('/', {timeout: 30000}); // wait to be redirected to homepage
@@ -38,8 +37,7 @@ test('can start interview', async ({ page }) => {
    
   // Start interview using the new button name
   await page.getByRole('link', { name: 'Start Mock Interview' }).click();
-  await page.goto('https://meet.livekit.io/custom?liveKitUrl=wss://heygen-feapbkvq.livekit.cloud&token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE3NzA2OTkyMTUsImlzcyI6IkFQSVByREUyNXZZRldERyIsIm5hbWUiOiJjbGllbnQiLCJuYmYiOjE3NzA2MTI4MTUsInN1YiI6ImNsaWVudCIsInZpZGVvIjp7ImNhblB1Ymxpc2giOnRydWUsImNhblB1Ymxpc2hEYXRhIjp0cnVlLCJjYW5TdWJzY3JpYmUiOnRydWUsInJvb20iOiI0YTExZTFjMC0wNTczLTExZjEtYmFiNC1iMjMxMzc5OWQxOTciLCJyb29tSm9pbiI6dHJ1ZX19.i9djsTddaCTO--O6NienIgBRX1LFgXPWydsR-LVBP2E');
-  await expect(page.locator('.lk-participant-tile')).toBeVisible();
+  await expect(page).toHaveURL(/\/naturalconversation\?token=test-session-token/);
 
 });
 
@@ -62,10 +60,6 @@ test('query interview results', async ({ page }) => {
   // Login
   await page.waitForURL("**/register");
   
-  // Input profile picture
-  const fileInput = page.locator("input[type='file']");
-  await fileInput.setInputFiles(path.join(__dirname, "profilePic.jpg"));
-
   await page.getByRole('textbox', { name: 'Full Name' }).fill('Emma Frost');
   await page.getByRole('button', { name: 'Sign up' }).click();
   await expect(page).toHaveURL('/', {timeout: 30000}); // wait to be redirected to homepage

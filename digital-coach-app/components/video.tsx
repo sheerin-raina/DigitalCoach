@@ -16,7 +16,7 @@ interface VideoRecorderProps {
     timeLeft: number; // timer
     setTimeLeft: React.Dispatch<React.SetStateAction<number>>; // pass in the setter for the parent's timeLeft state
     setCameraError: React.Dispatch<React.SetStateAction<string>>; // pass in the setter for the parent's cameraError state
-onTranscriptChange?: (transcript: string, isFinal: boolean) => void; // optional callback for sending the transcript to the parent component
+onTranscriptChange?: (transcript: string, isFinal: boolean, speakingSeconds?: number) => void; // optional callback for sending the transcript (and how long the user spoke in that turn) to the parent component
 }
 
 /**
@@ -231,10 +231,15 @@ if (!host) {
 
         // event handler for when we receive a message from AssemblyAI
         transcriber.on("turn", (message) => {
-            if (message.end_of_turn && onTranscriptChange) {
+            // with formatTurns, each turn ends twice (raw, then formatted); keep only the formatted one so lines and timing aren't doubled
+            if (message.end_of_turn && message.turn_is_formatted && onTranscriptChange) {
+                // word timestamps are in ms; first word start to last word end = time the user actually spoke this turn
+                const words = message.words ?? [];
+                const speakingSeconds = words.length ? (words[words.length - 1].end - words[0].start) / 1000 : 0;
                 onTranscriptChange(
                     `${userData?.name || "User"}: ${message.transcript}`,
-                    true
+                    true,
+                    speakingSeconds
                 );
             }
         });

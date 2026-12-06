@@ -1,45 +1,41 @@
 """Generate and persist a report after sentiment analysis succeeds."""
+import math
 import os
 import re
 
 from openai import OpenAI
-from schemas.audio import SentimentAnalysisResult
 from schemas.interview import CompetencyMetric, InterviewReport
 from services.firebase_setup import get_firestore_client
 from tasks.audio_analysis import detect_audio_sentiment
-from tasks.helpers.competency_feedback import (
-    _count_confidence_markers,
-    estimate_candidate_speaking_minutes,
-    generate_competency_feedback,
-    parse_duration_seconds,
-    split_transcript,
-)
+from tasks.helpers.competency_feedback import generate_competency_feedback, _count_confidence_markers
 from tasks.prompts import INTERVIEW_STAR_REPORT_PROMPT
 
 
-def build_interview_report(
-    sentiment: SentimentAnalysisResult,
-    star: CompetencyMetric,
-    transcript: str | list[str] | None = None,
-    duration: str | None = None,
-) -> InterviewReport:
-    candidate_text, interviewer_text = split_transcript(transcript)
-    if not candidate_text:
-        candidate_text = " ".join(segment.text.strip() for segment in sentiment.sentiment_analysis).strip()
-    duration_seconds = parse_duration_seconds(duration)
-    estimated_seconds = (
-        estimate_candidate_speaking_minutes(duration_seconds, interviewer_text) * 60
-        if duration_seconds > 0 and interviewer_text else None
-    )
+def build_interview_report(sentiment, star: CompetencyMetric, candidate_speaking_seconds: float | None = None) -> InterviewReport:
+    # Sentiment segments contain candidate statements selected by the sentiment
+    # prompt. Do not count interviewer dialogue or speaker labels as candidate text.
+    candidate_text = "\n".join(segment.text for segment in sentiment.sentiment_analysis if segment.text.strip())
+    if not candidate_text.strip():
+        raise ValueError("No candidate statements were available for the report.")
     competency = generate_competency_feedback(
-        sentiment,
-        candidate_transcript=candidate_text,
-        candidate_speaking_seconds=estimated_seconds,
-        speaking_time_estimated=estimated_seconds is not None,
+        sentiment, candidate_transcript=candidate_text, candidate_speaking_seconds=candidate_speaking_seconds
     )
     markers = _count_confidence_markers(candidate_text)
     def metric(item):
         return {"score": item.score, "summary": item.evaluation}
+    # Overall score (0-100) = average of the four 0-10 category scores x 10.
+    # Only computed when every category was scored; never average a partial set.
+    category_scores = [
+        star.score,
+        competency.communication_clarity.score,
+        competency.confidence.score,
+        competency.engagement.score,
+    ]
+    overall_score = (
+        round(sum(category_scores) / len(category_scores) * 10)
+        if all(score is not None for score in category_scores)
+        else None
+    )
     return InterviewReport.model_validate({
         "feedback": {
             "ai_feedback": star.summary + "\n" + competency.summary,
@@ -53,31 +49,23 @@ def build_interview_report(
         "metrics": {
             "filler_count": markers["filler_words"],
             # Total interview duration is not candidate speaking time. Do not
-            # invent WPM, average only available competencies, or use sentiment
-            # classification confidence as a performance score.
+            # invent WPM or use sentiment classification confidence as a
+            # performance score.
             "wpm": None,
-            "overall_score": None,
+            "overall_score": overall_score,
         },
     })
 
 
-async def analyze_interview_report(user_id: str, interview_id: str) -> None:
+async def analyze_interview_report(user_id: str, interview_id: str) -> dict:
     """RQ completes only after validation and Firestore report persistence.
 
     Sentiment is saved separately by its existing task; if STAR generation or
     report saving fails, the job fails while preserving the saved transcript
     and sentiment for inspection.
     """
-    sentiment = await detect_audio_sentiment(user_id, interview_id, save_review_scores=False)
-    document = get_firestore_client().collection("users").document(user_id).collection("interviews").document(interview_id)
-    snapshot = await document.get()
-    if not snapshot.exists:
-        raise ValueError("Interview no longer exists.")
-    interview = snapshot.to_dict()
-    transcript = interview.get("transcript")
-    candidate_text, _ = split_transcript(transcript)
-    if not candidate_text:
-        candidate_text = " ".join(segment.text.strip() for segment in sentiment.sentiment_analysis).strip()
+    sentiment = await detect_audio_sentiment(user_id, interview_id)
+    candidate_text = "\n".join(segment.text for segment in sentiment.sentiment_analysis if segment.text.strip())
     if not candidate_text.strip():
         raise ValueError("No candidate statements were available for STAR analysis.")
     client = OpenAI(base_url=os.getenv("LM_BASE_URL"), api_key=os.getenv("LM_API_KEY"))
@@ -93,9 +81,13 @@ async def analyze_interview_report(user_id: str, interview_id: str) -> None:
     if fenced:
         content = fenced.group(1).strip()
     star = CompetencyMetric.model_validate_json(content)
-    report = build_interview_report(sentiment, star, transcript, interview.get("duration"))
+    document = get_firestore_client().collection("users").document(user_id).collection("interviews").document(interview_id)
+    # measured on the frontend from AssemblyAI word timestamps; missing on older interviews, which leaves clarity unscored
+    snapshot = await document.get()
+    speaking_seconds = (snapshot.to_dict() or {}).get("candidate_speaking_seconds") if snapshot.exists else None
+    if isinstance(speaking_seconds, bool) or not isinstance(speaking_seconds, (int, float)) or not math.isfinite(speaking_seconds) or speaking_seconds <= 0:
+        speaking_seconds = None  # bad/missing value -> clarity unscored instead of failing the whole report
+    report = build_interview_report(sentiment, star, candidate_speaking_seconds=speaking_seconds)
     payload = report.model_dump(mode="json")
-    del payload["feedback"]["sentiment"]
-    del payload["metrics"]["wpm"]
-    del payload["metrics"]["overall_score"]
-    await document.set(payload, merge=True)
+    await document.update(payload)
+    return payload

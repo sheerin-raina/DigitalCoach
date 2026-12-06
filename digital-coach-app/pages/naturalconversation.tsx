@@ -167,6 +167,8 @@ export default function NaturalConversationPage() {
     duration: string,
     timeStarted: string
   ) => {
+
+    setShouldStartAvatar(false);
     if (!user) {
       toast.error("You must be logged in.");
       return;

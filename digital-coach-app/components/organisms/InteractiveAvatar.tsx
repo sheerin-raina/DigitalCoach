@@ -66,6 +66,8 @@ function InteractiveAvatar({
     startedTokenRef.current = sessionToken;
 
     session.on(AgentEventsEnum.AVATAR_TRANSCRIPTION, ({ text }) => {
+      // ignore anything the avatar says after the interview has been stopped
+      if (sessionRef.current !== session) return;
       if (onTranscriptUpdate) {
         onTranscriptUpdate(`Interviewer: ${text}`, true);
       }
@@ -94,10 +96,12 @@ function InteractiveAvatar({
 };
 
   const stopSession = async () => {
-  try {
-    if (sessionRef.current) {
-      console.log("Stopping session...");
-      await sessionRef.current.stop();
+    const session = sessionRef.current;
+    sessionRef.current = null;
+    try {
+      if (session) {
+        console.log("Stopping session...");
+        await session.stop();
     }
   } catch (error) {
     console.error("Error stopping session:", error);

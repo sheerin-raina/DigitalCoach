@@ -49,25 +49,6 @@ if (!host) {
   throw new Error("NEXT_PUBLIC_HOST is not configured");
 }
     const { userData } = useAuth(); // extract user's Firestore data  
-
-    const [pushToTalkMode, setPushToTalkMode] = useState(true);
-    const [isTalking, setIsTalking] = useState(false);
-    const isTalkingRef = useRef(false);
-    const pushToTalkRef = useRef(true);
-
-
-    const startTalking = () => {
-        isTalkingRef.current = true;
-        setIsTalking(true);
-        console.log("Push-to-talk ON");
-    };
-
-
-    const stopTalking = () => {
-        isTalkingRef.current = false;
-        setIsTalking(false);
-        console.log("Push-to-talk OFF");
-    };
     const startingRef = useRef(false);
 
     // session terminates automatically when timer runs out
@@ -116,29 +97,7 @@ if (!host) {
             isMounted.current = false;
         }
     }, []);
-
-    useEffect(() => {
-        const keyDown = (e: KeyboardEvent) => {
-            if (e.code === "Space" && isRecording && pushToTalkMode) {
-                startTalking();
-            }
-        };
-
-        const keyUp = (e: KeyboardEvent) => {
-            if (e.code === "Space") {
-                stopTalking();
-            }
-        };
-
-        window.addEventListener("keydown", keyDown);
-        window.addEventListener("keyup", keyUp);
-
-        return () => {
-            window.removeEventListener("keydown", keyDown);
-            window.removeEventListener("keyup", keyUp);
-        };
-    }, [isRecording]);
-
+    
     /**
      * Toggles the user's video camera. Note that its pausing the camera recording and not completely turning it off so the video recording doesn't get disabled preemptively.
      */
@@ -320,17 +279,9 @@ if (!host) {
         workletNodeRef.current = workletNode;
 
         workletNode.port.onmessage = (event) => {
-            if (
-                transcriberRef.current &&
-                (
-                    !pushToTalkRef.current ||
-                    isTalkingRef.current
-                )
-            ) {
+            if (transcriberRef.current) {
                 try {
-                    transcriberRef.current.sendAudio(
-                        event.data
-                    );
+                    transcriberRef.current.sendAudio(event.data);
                 } catch (e) {
                     console.error(e);
                 }
@@ -525,16 +476,7 @@ if (!host) {
                             Stop Recording
                         </button>
 
-                        {pushToTalkMode && (
-                            <button
-                                className={styles.startButton}
-                                onMouseDown={startTalking}
-                                onMouseUp={stopTalking}
-                                onMouseLeave={stopTalking}
-                            >
-                                {isTalking ? "🎤 Listening..." : "Hold to Talk"}
-                            </button>
-                        )}
+                    
                     </>
                 }
 

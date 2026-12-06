@@ -129,7 +129,7 @@ services:
     environment:  
       - REDIS_URL=redis://redis:6379
       - WORKERS_COUNT=3
-      - LM_BASE_URL=http://model-runner.docker.internal/engines/v1
+      - LM_BASE_URL=http://host.docker.internal:12434/engines/llama.cpp/v1/
       - LM_API_KEY=dummy
       - MODEL=ai/qwen3:4B-UD-Q4_K_XL
       # Remove these emulator variables if you want to use the real services
@@ -158,7 +158,7 @@ services:
     environment:  
       - REDIS_URL=redis://redis:6379
       - WORKERS_COUNT=3
-      - LM_BASE_URL=http://model-runner.docker.internal/engines/v1
+      - LM_BASE_URL=http://host.docker.internal:12434/engines/llama.cpp/v1/
       - LM_API_KEY=dummy
       - MODEL=ai/qwen3:4B-UD-Q4_K_XL
       # Remove these emulator variables if you want to use the real services

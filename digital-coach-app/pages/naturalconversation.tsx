@@ -119,7 +119,7 @@ export default function NaturalConversationPage() {
       throw new Error("NEXT_PUBLIC_HOST is not configured");
     }
 
-    const timeout = 120000;
+    const timeout = 300000;
     const start = Date.now();
 
     while (Date.now() - start < timeout) {
@@ -139,11 +139,7 @@ export default function NaturalConversationPage() {
 
       if (result.status === "completed") {
         toast.success("Your interview analysis is complete!");
-
-        setTimeout(() => {
-          router.push(`/interviews/${interviewId}`);
-        }, 3000);
-
+        await router.push(`/interviews/${interviewId}`);
         return;
       }
 
